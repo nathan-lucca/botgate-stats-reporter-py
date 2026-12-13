@@ -1,9 +1,17 @@
-# @botgate/botgate-stats-reporter-py
+# botgate-stats-reporter-py
 
 [![pypi version](https://img.shields.io/pypi/v/botgate-stats-reporter-py.svg)](https://pypi.org/project/botgate-stats-reporter-py/)
+[![python](https://img.shields.io/pypi/pyversions/botgate-stats-reporter-py.svg)](https://pypi.org/project/botgate-stats-reporter-py/)
 [![license](https://img.shields.io/pypi/l/botgate-stats-reporter-py.svg)](https://github.com/nathan-lucca/botgate-stats-reporter-py/blob/main/LICENSE)
 
-O módulo oficial do **BotGate** para simplificar a integração de bots Discord (Python) com a nossa plataforma. Automatize o envio de estatísticas, monitore votos em tempo real e gerencie o plano do seu bot com facilidade usando `discord.py`.
+Módulo oficial da **[BotGate List](https://list.botgate.com.br)** para bots do Discord em Python (discord.py 2.x):
+
+- 📊 envia as estatísticas do bot (servidores, usuários, shards) no ritmo do seu plano;
+- 🗳️ recebe os **votos em tempo real**, com senha conferida em cada voto;
+- 🔄 acompanha o plano sozinho (upgrade/downgrade sem reiniciar);
+- 💓 envia o sinal de vida no plano Business.
+
+Nunca derruba o bot, tem tipos (`py.typed`) e só depende do `aiohttp`. Requer **Python 3.9+**.
 
 ## 📦 Instalação
 
@@ -11,98 +19,169 @@ O módulo oficial do **BotGate** para simplificar a integração de bots Discord
 pip install botgate-stats-reporter-py
 ```
 
-## 🚀 Como usar
+Usa o `discord.py` (2.x) que o seu bot já tem instalado. Forks com a mesma API (py-cord, disnake) também servem.
 
-A biblioteca foi projetada para ser "configure e esqueça". Ela gerencia automaticamente o intervalo de postagem com base no seu plano (Tier).
-
-### Integração Simples (com Votos em Tempo Real)
+## 🚀 Uso básico (só estatísticas)
 
 ```python
+import os
+
 import discord
 from discord.ext import commands
 from botgate_reporter import BotGateReporter
 
-class MyBot(commands.Bot):
-    def __init__(self):
-        super().__init__(command_prefix="!", intents=discord.Intents.default())
+reporter = BotGateReporter(
+    bot_id="ID_DO_SEU_BOT",
+    api_key=os.environ["BOTGATE_API_KEY"],  # painel do bot na BotGate List
+)
 
-        # Inicializa o Reporter
-        self.reporter = BotGateReporter(
-            bot_id="SEU_BOT_ID",
-            api_key="SUA_API_KEY",
-            enable_webhooks=True, # Ativa o servidor interno para receber votos
-            lang="pt-BR",         # Opcional: "pt-BR" (padrão) ou "en-US"
-            debug=True            # Opcional: True para logs detalhados
-        )
 
-        # Evento disparado sempre que alguém votar no seu bot
-        @self.reporter.on("vote")
-        async def on_bot_vote(vote):
-            print(f"🎁 Recompensa para {vote['username']} por votar!")
-            # Sua lógica de cargos ou moedas aqui
-
+class MeuBot(commands.Bot):
     async def setup_hook(self):
-        # Inicia o loop automático de estatísticas e heartbeats
-        self.reporter.start(self)
+        reporter.start(self)  # começa a enviar assim que o bot ficar pronto
 
-bot = MyBot()
-bot.run("SEU_TOKEN_DISCORD")
+
+bot = MeuBot(command_prefix="!", intents=discord.Intents.default())
+bot.run(os.environ["DISCORD_TOKEN"])
 ```
 
-### ⚙️ Configuração
+`start()` também funciona dentro do `on_ready` ou antes do `bot.run()` (com `commands.Bot`). Ele **não** toma o lugar do seu `on_ready`.
 
-O construtor `BotGateReporter` aceita as seguintes opções:
+## 🗳️ Receber votos
 
-| Propriedade       | Tipo      | Padrão          | Descrição                                                       |
-| :---------------- | :-------- | :-------------- | :-------------------------------------------------------------- |
-| `bot_id`          | `string`  | **Obrigatório** | O ID do seu bot no Discord.                                     |
-| `api_key`         | `string`  | **Obrigatório** | Sua API Key obtida no painel do BotGate.                        |
-| `enable_webhooks` | `boolean` | `False`         | Ativa o servidor HTTP interno para receber votos em tempo real. |
-| `lang`            | `string`  | `"pt-BR"`       | Idioma dos logs e respostas da API (`pt-BR` ou `en-US`).        |
-| `debug`           | `boolean` | `False`         | Ativa logs detalhados no console para depuração.                |
-
----
-
-## 🛠️ Métodos Principais
-
-| Método                      | Descrição                                                        |
-| :-------------------------- | :--------------------------------------------------------------- |
-| `start(client)`             | Inicia o loop automático de estatísticas e heartbeats.           |
-| `stop()`                    | Interrompe todos os processos em segundo plano.                  |
-| `handle_shard_message(msg)` | Processa mensagens IPC para emitir eventos em Shards.            |
-| `get_bot_info()`            | Obtém dados completos do perfil do bot e do plano atual.         |
-| `get_bot_votes(limit?)`     | Consulta os últimos eleitores e estatísticas de votação.         |
-| `get_api_usage()`           | Verifica o consumo mensal da sua cota de API.                    |
-| `send_heartbeat()`          | Envia um sinal de vida manual (Exclusivo para o plano Business). |
-| `send_stats()`              | Força um envio manual imediato de estatísticas.                  |
-
----
-
-## ⚡ Monitoramento de Sharding
-
-No Python (`discord.py`), se você estiver usando `AutoShardedBot`, o reporter detecta automaticamente o Shard Líder (ID 0) para realizar o reporte global, evitando duplicação de dados.
-
-Para repassar votos entre processos (se usar sharding multi-processual), use o método:
+### Opção 1 — servidor interno (mais simples)
 
 ```python
-# Ao receber uma mensagem IPC/Rede com o voto
-reporter.handle_shard_message(message_data)
+reporter = BotGateReporter(
+    bot_id="ID_DO_SEU_BOT",
+    api_key=os.environ["BOTGATE_API_KEY"],
+    enable_webhooks=True,  # abre um servidor na porta 8080 (rota /webhook)
+    webhook_url="https://meubot.exemplo.com/webhook",  # recomendado: endereço público do bot
+)
+
+
+@reporter.on("vote")
+async def on_vote(vote):
+    print(f"🎁 {vote['username']} ({vote['user_id']}) votou!")
+    # dê o cargo, as moedas etc.
 ```
 
-## 🧠 Sincronização Inteligente
+Ao iniciar, a biblioteca gera uma **senha forte**, cadastra o endereço + senha na BotGate e **recusa qualquer voto sem essa senha**.
+Sem `webhook_url`, ela tenta descobrir o endereço (Cloud Run, localhost ou IP público na porta 8080).
 
-O `botgate-stats-reporter-py` é reativo. Se você fizer um upgrade de plano no painel do BotGate, o bot detectará os novos limites na próxima comunicação com o servidor e ajustará o intervalo de postagem automaticamente.
+> Bot hospedado na **BotGate Hosting**? Use o endereço do seu app (ex.: `https://meubot.botgate.com.br/webhook`) em `webhook_url`.
 
-- **Auto-Configuração**: Tenta detectar seu IP (Local, Público ou Cloud Run) e configurar o Webhook no painel automaticamente.
-- **Dual-Webhook**: Alertas de erro continuam indo para o seu Discord, enquanto os dados de voto vão direto para o código do bot.
-- **Hot-Swap**: Acelera o intervalo de envio conforme o novo Tier sem precisar reiniciar o bot.
+### Opção 2 — no servidor que o bot já tem
 
-## 🔗 Links Úteis
+```python
+reporter = BotGateReporter(
+    bot_id="ID_DO_SEU_BOT",
+    api_key=os.environ["BOTGATE_API_KEY"],
+    webhook_url="https://meubot.exemplo.com/botgate/votos",
+    auto_config=True,  # cadastra o endereço + senha na BotGate
+)
 
-- [Documentação Oficial](https://docs.botgate.com.br/)
-- [Painel do Desenvolvedor](https://www.botgate.com.br/settings)
+# aiohttp
+app.router.add_post("/botgate/votos", reporter.webhook_handler())
+
+
+# FastAPI (ou Flask, Quart...): qualquer framework
+@app.post("/botgate/votos")
+async def votos(request: Request):
+    status, body = reporter.process_webhook(request.headers.get("X-BotGate-Token"), await request.body())
+    return JSONResponse(body, status_code=status)
+```
+
+Quer uma senha fixa (ex.: vários processos)? Passe `webhook_secret=os.environ["BOTGATE_WEBHOOK_SECRET"]`.
+
+### Opção 3 — bots em vários processos (clusters)
+
+Com `AutoShardedBot` num processo só, nada muda: a biblioteca já manda o total. Com vários processos, só o processo que tem o **shard 0** envia. Use `stats_provider` para ele mandar o total do cluster, e repasse os votos com `handle_shard_message`:
+
+```python
+async def total_do_cluster():
+    # some do seu jeito (Redis, IPC...)
+    return {"server_count": 12000, "user_count": 900000, "shard_count": 16}
+
+
+reporter = BotGateReporter(bot_id="...", api_key="...", stats_provider=total_do_cluster)
+
+# no processo que recebe o voto de outro processo:
+reporter.handle_shard_message({"type": "BOTGATE_VOTE", "data": vote})
+```
+
+Também dá para subir só o servidor de votos, sem o reporter: `await create_vote_server(port=8080, secret=..., on_vote=...)`.
+
+## ⚙️ Opções
+
+| Opção             | Tipo                 | Padrão                            | O que faz                                                         |
+| :---------------- | :------------------- | :-------------------------------- | :---------------------------------------------------------------- |
+| `bot_id`          | `str`                | **obrigatório**                   | ID do bot no Discord.                                             |
+| `api_key`         | `str`                | **obrigatório**                   | Chave do bot no painel da BotGate List.                           |
+| `lang`            | `"pt-BR" \| "en-US"` | `"pt-BR"`                         | Idioma dos logs e respostas.                                      |
+| `debug`           | `bool`               | `False`                           | Logs detalhados. Avisos importantes aparecem sempre.              |
+| `enable_webhooks` | `bool`               | `False`                           | Abre o servidor interno de votos.                                 |
+| `webhook_port`    | `int`                | `8080`                            | Porta do servidor de votos.                                       |
+| `webhook_path`    | `str`                | `"/webhook"`                      | Caminho do servidor de votos.                                     |
+| `webhook_url`     | `str`                | descoberto                        | Endereço público onde a BotGate entrega os votos.                 |
+| `webhook_secret`  | `str`                | gerada                            | Senha dos votos (`X-BotGate-Token`). Sem ela, gera uma forte a cada início. |
+| `auto_config`     | `bool`               | `True` com `enable_webhooks`      | Cadastra endereço + senha na BotGate ao iniciar.                  |
+| `stats_provider`  | função (sync/async)  | —                                 | Devolve `server_count`, `user_count`, `shard_count` (clusters).   |
+| `logger`          | `logging.Logger`     | `botgate_reporter`                | Use o seu logger.                                                 |
+| `timeout`         | `float`              | `10.0`                            | Tempo máximo (segundos) de cada chamada à API.                    |
+| `api_url`         | `str`                | `https://api-bot.botgate.com.br`  | Só para testes (ou variável `BOTGATE_API_URL`).                   |
+
+## 📡 Eventos
+
+```python
+@reporter.on("error")
+def on_error(error):
+    print(error.code, error)  # INVALID_API_KEY, STATS_FAILED, WEBHOOK_SERVER_FAILED...
+```
+
+| Evento        | Quando                                             | Dados                                                         |
+| :------------ | :------------------------------------------------- | :------------------------------------------------------------ |
+| `ready`       | chave conferida e primeiro envio feito             | `{"bot_id", "tier", "interval_minutes"}`                      |
+| `posted`      | estatísticas enviadas                              | `{"server_count", "user_count", "shard_count", ...}`          |
+| `vote`        | voto recebido                                      | `{"user_id", "username", "bot_id", "bot_name", "timestamp", "is_test"}` |
+| `tier_change` | o plano mudou (intervalo ajustado sozinho)         | `{"from", "to", "interval_minutes"}`                          |
+| `error`       | algo falhou (a biblioteca **nunca derruba o bot**) | `BotGateError` com `.code`                                    |
+
+Os ouvintes podem ser `def` ou `async def`. Sem ouvinte de `error`, o problema só aparece no log. Também dá para registrar sem decorator: `reporter.on("vote", minha_funcao)`.
+
+## 🛠️ Métodos
+
+| Método                                   | O que faz                                                      |
+| :--------------------------------------- | :------------------------------------------------------------- |
+| `start(client)` / `stop()`               | Liga/desliga o envio automático (e o servidor de votos).       |
+| `await close()`                          | Igual ao `stop()`, esperando fechar tudo (use no `close` do bot). |
+| `await send_stats()`                     | Envia as estatísticas agora.                                   |
+| `await send_heartbeat()`                 | Sinal de vida manual (plano Business).                         |
+| `await verify_api_key()`                 | Confere a chave e atualiza o plano.                            |
+| `await get_bot_info(bot_id=None)`        | Dados do bot e do plano.                                       |
+| `await get_bot_votes(limit=10, bot_id=None)` | Últimos votos e totais.                                    |
+| `await get_bot_analytics(bot_id=None)`   | Métricas e tendências (depende do plano).                      |
+| `await get_stats_history(period="all", bot_id=None)` | Histórico para gráficos (`daily`, `weekly`, `monthly`, `all`). |
+| `await get_api_usage()`                  | Consumo da cota de API.                                        |
+| `webhook_handler()`                      | Handler de votos para o seu app aiohttp.                       |
+| `process_webhook(token, body)`           | Confere um voto recebido em qualquer framework.                |
+| `handle_shard_message(msg)`              | Repassa votos vindos de outro processo.                        |
+
+As consultas (`get_*`) lançam `BotGateApiError` em caso de erro, com `.status` e `.data`.
+
+Também exportados: `create_vote_server`, `create_webhook_handler`, `process_vote_request`, `generate_webhook_secret`, `BotGateError`, `BotGateApiError`, `VERSION` e os tipos (`VoteEvent`, `BotStats`...).
+
+## 🔄 Plano sincronizado
+
+A cada resposta da API a biblioteca lê o seu plano: ao fazer upgrade, o intervalo de envio acelera sozinho; em `403`/`429` ela não insiste e espera o próximo ciclo; com chave inválida (`401`) o envio para e avisa uma vez.
+
+## 🔗 Links
+
+- [Documentação](https://docs.botgate.com.br/docs/sdk/python)
+- [BotGate List](https://list.botgate.com.br) · [Status](https://status.botgate.com.br)
 - [Suporte no Discord](https://www.discord.gg/xK4r9HqKKf)
+- [Changelog](https://github.com/nathan-lucca/botgate-stats-reporter-py/blob/main/CHANGELOG.md)
 
 ## 📄 Licença
 
-Distribuído sob a licença MIT. Veja `LICENSE` para mais informações.
+MIT. Veja `LICENSE`.
